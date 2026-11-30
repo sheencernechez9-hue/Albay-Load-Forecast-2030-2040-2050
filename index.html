@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="tl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Albay Forecast 2030–2050</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  html,body{height:100%;margin:0;font:14px/1.4 system-ui,sans-serif;color:#222}
+  #map{position:absolute;inset:0}
+  .panel{position:absolute;top:10px;right:10px;z-index:1000;width:290px;max-height:calc(100% - 20px);overflow:auto;
+         background:#fff;padding:12px;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.25)}
+  .panel h3{margin:0 0 8px;font-size:15px}
+  .panel h4{margin:12px 0 4px;font-size:12px;text-transform:uppercase;color:#666;letter-spacing:.04em}
+  .seg{display:flex;gap:4px}
+  .seg button{flex:1;padding:6px 4px;border:1px solid #bbb;background:#f5f5f5;border-radius:5px;cursor:pointer;font:inherit}
+  .seg button.on{background:var(--accent,#b30000);color:#fff;border-color:var(--accent,#b30000)}
+  input[type=range]{width:100%}
+  .ticks{display:flex;justify-content:space-between;font-size:12px;color:#555}
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  td,th{padding:3px 4px;border-bottom:1px solid #eee;text-align:right}
+  th:first-child,td:first-child{text-align:left}
+  .gdp{background:#f4f7fb;border-radius:6px;padding:8px;margin-top:12px}
+  .bar{display:flex;align-items:center;gap:6px;margin:3px 0;font-size:12px}
+  .bar i{display:block;height:12px;background:#2a6fb0;border-radius:2px}
+  .bar.cur i{background:#b30000}
+  .leaflet-tooltip.lbl{background:none;border:0;box-shadow:none;padding:0;font-weight:700;font-size:12px;color:#000;
+    text-align:center;white-space:nowrap;pointer-events:none;
+    text-shadow:-1px -1px 0 #fff,1px -1px 0 #fff,-1px 1px 0 #fff,1px 1px 0 #fff,0 0 3px #fff}
+  .leaflet-tooltip.lbl:before{display:none}
+  .nolabels .leaflet-tooltip.lbl{display:none}
+  .err{color:#b30000;font-size:12px;margin-top:8px}
+  #info{margin-top:12px}
+  .leaflet-interactive{transition:fill .5s ease}
+  .pbtn{font:inherit;font-size:11px;text-transform:none;letter-spacing:0;padding:2px 9px;margin-left:6px;border:1px solid #bbb;border-radius:12px;background:#f5f5f5;cursor:pointer;color:#222}
+  .pbtn.on{background:var(--accent,#b30000);border-color:var(--accent,#b30000);color:#fff}
+  .card{background:#f4f7fb;border-radius:6px;padding:8px;margin-top:10px}
+  .big{font-size:20px;font-weight:700;line-height:1.2}
+  .up{color:#b30000;font-size:12px;font-weight:600}
+  .rk{display:flex;align-items:center;gap:6px;margin:2px 0;padding:1px 2px;font-size:12px;cursor:pointer;border-radius:3px}
+  .rk:hover{background:#eef2f7}
+  .rk .nm{width:84px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .rk i{display:block;height:10px;border-radius:2px;border:1px solid rgba(0,0,0,.25)}
+  .chart{margin-top:8px}
+  .chart text{font-size:9px;fill:#555}
+  .cl{display:flex;gap:10px;font-size:11px;color:#444;margin-top:2px}
+  .cl b{display:inline-block;width:10px;height:3px;margin-right:4px;vertical-align:middle}
+  .gr{margin-top:6px;font-size:12px}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="panel">
+  <h3>Albay Forecast 2030–2050</h3>
+  <h4>Indicator (per municipality)</h4>
+  <div class="seg" id="bInd"></div>
+  <h4>Scenario</h4>
+  <div class="seg" id="bScn"></div>
+  <h4>Year: <b id="yl">2030</b><button class="pbtn" id="play">▶ Play</button></h4>
+  <input type="range" id="yr" min="0" max="2" step="1" value="0">
+  <div class="ticks"><span>2030</span><span>2040</span><span>2050</span></div>
+  <div class="gdp">
+    <b>Economic Growth of Albay</b> (<span id="gs"></span>)
+    <div id="gbars"></div>
+  </div>
+  <div class="card" id="tot"></div>
+  <h4>Top 5 municipalities</h4>
+  <div id="rank"></div>
+  <div id="info">I-click ang isang municipality sa mapa.</div>
+  <div class="err" id="err"></div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// Order per municipality: POP low/med/high (2030,2040,2050) then HH low/med/high (2030,2040,2050)
+const D={
+"Bacacay":[38168,49116,61118,41672,54350,68042,45326,59749,75013,40434,55701,74054,45289,63796,85439,50613,72575,97295],
+"Camalig":[37931,50080,64654,41714,56258,73779,45763,62915,83602,41418,57258,76270,46454,65647,88033,51977,74737,100251],
+"Daraga":[73223,99019,130125,81225,112204,149545,89823,126417,170306,78136,110513,150579,88304,127995,175941,99557,147186,202746],
+"Guinobatan":[45129,58841,74871,49433,65691,84681,54004,72983,95042,46631,62650,81439,53822,74216,97308,59768,83711,109676],
+"Jovellar":[8684,10495,12403,9273,11336,13475,9877,12189,14537,9979,13357,17468,11055,15164,20072,12237,17140,22843],
+"Legazpi City":[113824,152261,196954,125880,171427,223938,138701,191721,252006,113967,154031,198899,127016,174318,225146,141041,195632,251249],
+"Libon":[38195,46665,55405,40971,50534,60257,43798,54430,65028,41189,55892,73878,45855,63779,85281,50989,72417,97411],
+"Ligao City":[62795,81425,101681,68771,90283,113270,74990,99381,124858,64811,90719,122367,72991,104594,142210,82008,119741,163032],
+"Malilipot":[21921,28689,35993,24096,31891,40141,26356,35167,44263,23687,33996,46936,26904,39613,55205,30481,45815,64001],
+"Malinao":[24637,30841,37179,26676,33656,40668,28747,36476,44080,28404,41334,58445,32374,48618,69947,39385,61792,91020],
+"Manito":[13909,18251,23286,15282,20381,26117,16731,22614,29130,15186,22062,31161,17299,25936,37279,19678,30324,44088],
+"Oas":[33387,40364,47633,35666,43574,51694,37994,46819,55702,36398,48494,62857,40281,54864,71746,44518,61752,81014],
+"Pio Duran":[24566,30672,37431,26519,33606,41392,28556,36654,45446,25755,34988,46464,28667,39992,53853,31892,45515,61824],
+"Polangui":[45771,56154,66733,49195,60849,72577,52659,65557,78312,50660,70257,93901,56879,80670,108589,63708,91978,123894],
+"Rapu-Rapu":[20570,27376,35302,22705,30772,40102,24975,34373,45110,18810,23790,28915,20502,26181,31782,22265,28619,34553],
+"Santo Domingo":[20700,28045,36708,22991,31745,41993,25441,35687,47529,22572,33256,47647,25831,39343,57460,29522,46294,68501],
+"Tabaco City":[74671,95835,118226,81525,105700,130786,88591,115712,143184,75496,100691,127776,83830,113105,143178,92671,125932,158201],
+"Tiwi":[30332,40320,52135,33452,45355,59408,36781,50738,67106,31780,44518,59808,35821,51264,69232,40256,58563,78975]
+};
+// GDP Albay: [scenario][year]
+const GDP=[[1062760,1629226,2195692],[1113113,1742520,2371926],[1163465,1855813,2548160]];
+const SN=['Low','Medium','High'], YR=[2030,2040,2050], IN=['Population','Households'];
+// Kulay per scenario (parang QGIS): Low = green, Medium = yellow/orange, High = red
+const RAMPS=[
+  ['#f7fcf5','#c7e9c0','#74c476','#238b45','#00441b'],   // Low: super light green -> dark green
+  ['#ffffe5','#fff7bc','#fec44f','#ec7014','#8c2d04'],   // Medium: light yellow -> dark orange
+  ['#fff5f0','#fcbba1','#fb6a4a','#cb181d','#67000d']    // High: light red -> dark red
+];
+const ACCENT=['#41ab5d','#fe9929','#a50f15'];
+let ind=0,scn=1,yr=0,layer,selN=null;const LAYERS={};
+
+const val=(n,i,s,y)=>{const a=D[n];return a?a[(i*3+s)*3+y]:undefined};
+const fmt=v=>v==null?'n/a':v.toLocaleString('en-US');
+
+// Tuloy-tuloy na gradient: pinakamababang value (2030) = pinakamaliwanag, pinakamataas (2050) = pinakamadilim.
+// Min/max ay per indicator at per scenario (sa lahat ng taon). Sqrt para di maging maputla ang karamihan dahil sa Legazpi/Daraga.
+const DOM=[0,1].map(i=>[0,1,2].map(s=>{
+  const a=Object.keys(D).flatMap(n=>[0,1,2].map(y=>val(n,i,s,y))).filter(v=>v!=null);
+  return [Math.min(...a),Math.max(...a)];
+}));
+const hex=h=>[1,3,5].map(k=>parseInt(h.slice(k,k+2),16));
+function shade(v,i,s){
+  const [lo,hi]=DOM[i][s];
+  const t=Math.sqrt(Math.max(0,Math.min(1,(v-lo)/(hi-lo))))*4;
+  const k=Math.min(3,Math.floor(t)),f=t-k;
+  const a=hex(RAMPS[s][k]),b=hex(RAMPS[s][k+1]);
+  return 'rgb('+a.map((x,m)=>Math.round(x+(b[m]-x)*f)).join(',')+')';
+}
+
+function seg(id,labels,get,set){
+  const el=document.getElementById(id);
+  labels.forEach((t,k)=>{const b=document.createElement('button');b.textContent=t;
+    b.onclick=()=>{set(k);update()};el.appendChild(b)});
+  el._sync=()=>[...el.children].forEach((b,k)=>b.classList.toggle('on',k===get()));
+}
+seg('bInd',IN,()=>ind,k=>ind=k);
+seg('bScn',SN,()=>scn,k=>scn=k);
+document.getElementById('yr').oninput=e=>{stopPlay();yr=+e.target.value;update()};
+// Play / Pause: awtomatikong lilipat 2030 -> 2040 -> 2050
+let timer=null;
+function stopPlay(){if(timer){clearInterval(timer);timer=null}const b=document.getElementById('play');b.textContent='▶ Play';b.classList.remove('on')}
+document.getElementById('play').onclick=()=>{
+  if(timer){stopPlay();return}
+  const b=document.getElementById('play');b.textContent='⏸ Pause';b.classList.add('on');
+  if(yr===2){yr=0;update()}
+  timer=setInterval(()=>{if(yr<2){yr++;update()}else stopPlay()},1400);
+};
+
+const map=L.map('map').setView([13.15,123.6],9);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'}).addTo(map);
+
+function style(f){
+  const v=val(f.properties.NAME_2,ind,scn,yr);
+  const sel=f.properties.NAME_2===selN;
+  return {fillColor:v==null?'#ccc':shade(v,ind,scn),fillOpacity:1,color:sel?'#000':'#333',weight:sel?3:.8};
+}
+
+function showInfo(n){
+  if(!D[n]){document.getElementById('info').textContent=n+': walang data (check NAME_2).';return}
+  let h=`<b>${n}</b><br>${IN[ind]}<table><tr><th></th>${YR.map(y=>`<th>${y}</th>`).join('')}</tr>`;
+  SN.forEach((s,si)=>{h+=`<tr><td>${s}</td>${YR.map((y,yi)=>`<td>${fmt(val(n,ind,si,yi))}</td>`).join('')}</tr>`});
+  h+='</table>';
+  // growth 2030 -> 2050 ng napiling scenario
+  const v0=val(n,ind,scn,0),v2=val(n,ind,scn,2);
+  h+=`<div class="gr">Growth 2030→2050 (${SN[scn]}): <b style="color:${ACCENT[scn]}">+${((v2/v0-1)*100).toFixed(1)}%</b> &nbsp;(+${fmt(v2-v0)})</div>`;
+  // mini line chart: 3 scenarios
+  const all=SN.flatMap((s,si)=>YR.map((y,yi)=>val(n,ind,si,yi))),mn=Math.min(...all),mx=Math.max(...all);
+  const X=i=>34+i*100,Y=v=>12+(1-(v-mn)/(mx-mn||1))*70;
+  let c=`<svg viewBox="0 0 270 106" width="100%"><line x1="${X(yr)}" x2="${X(yr)}" y1="6" y2="86" stroke="#bbb" stroke-dasharray="3 3"/>
+    <line x1="34" x2="234" y1="86" y2="86" stroke="#ccc"/>
+    <text x="30" y="16" text-anchor="end">${fmt(mx)}</text><text x="30" y="85" text-anchor="end">${fmt(mn)}</text>`;
+  YR.forEach((y,yi)=>c+=`<text x="${X(yi)}" y="99" text-anchor="middle">${y}</text>`);
+  SN.forEach((s,si)=>{
+    const pts=YR.map((y,yi)=>X(yi)+','+Y(val(n,ind,si,yi)).toFixed(1));
+    c+=`<polyline points="${pts.join(' ')}" fill="none" stroke="${ACCENT[si]}" stroke-width="${si===scn?3:1.6}" opacity="${si===scn?1:.7}"/>`;
+    YR.forEach((y,yi)=>c+=`<circle cx="${X(yi)}" cy="${Y(val(n,ind,si,yi)).toFixed(1)}" r="${yi===yr&&si===scn?4.5:2.5}" fill="${ACCENT[si]}"/>`);
+  });
+  h+=`<div class="chart">${c}</svg><div class="cl">${SN.map((s,si)=>`<span><b style="background:${ACCENT[si]}"></b>${s}</span>`).join('')}</div></div>`;
+  document.getElementById('info').innerHTML=h;
+  document.getElementById('info').dataset.n=n;
+}
+
+function select(n){
+  selN=n;document.getElementById('info').dataset.sel=n;
+  if(layer)layer.setStyle(style);showInfo(n);
+  if(LAYERS[n]){LAYERS[n].bringToFront();map.flyToBounds(LAYERS[n].getBounds(),{maxZoom:11,duration:.8})}
+}
+function renderTot(){
+  const sum=y=>Object.keys(D).reduce((a,n)=>a+val(n,ind,scn,y),0),t=sum(yr),t0=sum(0);
+  document.getElementById('tot').innerHTML=`<b>Total ${IN[ind]} – Albay</b> (${SN[scn]}, ${YR[yr]})<div class="big">${fmt(t)}</div>`
+    +(yr>0?`<span class="up">▲ +${((t/t0-1)*100).toFixed(1)}% mula 2030</span>`:`<span style="font-size:12px;color:#666">Base year</span>`);
+}
+function renderRank(){
+  const rows=Object.keys(D).map(n=>[n,val(n,ind,scn,yr)]).sort((a,b)=>b[1]-a[1]).slice(0,5),mx=rows[0][1];
+  const el=document.getElementById('rank');
+  el.innerHTML=rows.map(([n,v],k)=>`<div class="rk" data-n="${n}"><span class="nm">${k+1}. ${n}</span><i style="width:${v/mx*90}px;background:${shade(v,ind,scn)}"></i><span>${fmt(v)}</span></div>`).join('');
+  el.querySelectorAll('.rk').forEach(r=>r.onclick=()=>select(r.dataset.n));
+}
+
+function update(){
+  document.getElementById('bInd')._sync();document.getElementById('bScn')._sync();
+  document.getElementById('yl').textContent=YR[yr];
+  if(layer)layer.setStyle(style);
+  document.documentElement.style.setProperty('--accent',ACCENT[scn]);
+  document.getElementById('yr').value=yr;renderTot();renderRank();
+  // GDP card
+  document.getElementById('gs').textContent=SN[scn]+' scenario';
+  const mx=Math.max(...GDP.flat());
+  document.getElementById('gbars').innerHTML=YR.map((y,k)=>
+    `<div class="bar ${k===yr?'cur':''}"><span style="width:34px">${y}</span><i style="width:${GDP[scn][k]/mx*120}px"></i><span>${fmt(GDP[scn][k])}</span></div>`).join('');
+  const n=document.getElementById('info').dataset.n;if(n)showInfo(n);
+}
+
+fetch('municipalities.geojson').then(r=>{if(!r.ok)throw 0;return r.json()}).then(g=>{
+  layer=L.geoJSON(g,{style,onEachFeature:(f,l)=>{
+    const n=f.properties.NAME_2;LAYERS[n]=l;
+    l.bindTooltip(n,{permanent:true,direction:'center',className:'lbl'});
+    l.on('click',()=>{selN=n;document.getElementById('info').dataset.sel=n;layer.setStyle(style);showInfo(n)});
+    l.on('mouseover',()=>{l.setStyle({weight:2.5});showInfo(n)});
+    l.on('mouseout',()=>{layer.resetStyle(l);const c=document.getElementById('info').dataset.sel;if(c)showInfo(c)});
+  }}).addTo(map);
+  map.fitBounds(layer.getBounds());
+  const toggleLbl=()=>document.getElementById('map').classList.toggle('nolabels',map.getZoom()<9);
+  map.on('zoomend',toggleLbl);toggleLbl();
+  update();
+}).catch(()=>{
+  document.getElementById('err').textContent='Hindi ma-load ang municipalities.geojson. Ilagay ito sa parehong folder at buksan gamit ang local server (hal. VS Code Live Server), hindi double-click.';
+  update();
+});
+</script>
+</body>
+</html>
